@@ -1072,8 +1072,13 @@ bool launch_i8(const float* q, const QsaAttnPools& pools, const int32_t* ids, co
     cudaGetDevice(&dev);
     if (dev < 0 || dev >= 64) return false;
     if (!t75[dev]) {
-        int major = 0;
+        int major = 0, minor = 0;
         cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, dev);
+        cudaDeviceGetAttribute(&minor, cudaDevAttrComputeCapabilityMinor, dev);
+        // [local V100 fix] pre-Turing (sm_70): the i8 kernel's mma compiles to __trap() in a sm_70 build and
+        // the launch kills the CUDA context (sticky "unspecified launch failure" -> the gdn_run(conv) crash).
+        // Refuse the device here so the caller's split-K decode fallback (any arch) runs instead.
+        if (strata::cc_major_of(major) * 10 + minor < 75) return false;
         t75[dev] = strata::cc_major_of(major) < 8 ? 1 : 2;   // STRATA_EMULATE_CC counts
     }
     const int bytes = (int) (t75[dev] == 1 ? sizeof(Smem2T) : sizeof(Smem2));
